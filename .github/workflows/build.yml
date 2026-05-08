@@ -29,6 +29,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Ad-hoc sign macOS app
+        run: |
+          APP_PATH=$(find dist/mac* -name "Tracer.app" -maxdepth 1 | head -1)
+          if [ -n "$APP_PATH" ]; then
+            codesign --force --deep --sign - "$APP_PATH"
+            echo "Ad-hoc signed: $APP_PATH"
+          fi
+
       - name: Upload macOS build
         uses: actions/upload-artifact@v4
         with:
