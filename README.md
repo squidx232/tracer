@@ -1,4 +1,4 @@
-﻿# 🟢 Tracer - AI-Powered Real-Time Assistant
+# 🟢 Tracer - AI-Powered Real-Time Assistant
 
 An Electron desktop overlay app that provides real-time AI assistance using Mistral AI and Groq.
 

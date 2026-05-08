@@ -1,4 +1,4 @@
-﻿name: Build Tracer
+name: Build Tracer
 
 on:
   push:

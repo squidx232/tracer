@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "tracer",
   "version": "1.0.0",
   "description": "Tracer - AI-powered real-time assistant overlay",
@@ -12,8 +12,7 @@
     "build:win:portable": "electron-builder --win portable",
     "build:mac": "electron-builder --mac --dir",
     "build:mac:dmg": "electron-builder --mac dmg",
-    "build:all": "electron-builder --win --mac",
-    "postinstall": "electron-builder install-app-deps"
+    "build:all": "electron-builder --win --mac"
   },
   "dependencies": {
     "electron-store": "^6.0.1",
