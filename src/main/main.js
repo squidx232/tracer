@@ -1,4 +1,4 @@
-﻿const { app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, globalShortcut, screen, nativeImage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { ScreenCapture } = require('../services/screenCapture');
@@ -30,7 +30,7 @@ function createOverlayWindow() {
   const winY = config.get('overlay.y', 60);
 
   const iconExt = process.platform === 'darwin' ? 'png' : 'ico';
-  const iconPath = path.join(__dirname, '..', '..', 'assets', 	racer-icon.+iconExt);
+  const iconPath = path.join(__dirname, '..', '..', 'assets', 'tracer-icon.' + iconExt);
 
   mainWindow = new BrowserWindow({
     width: winWidth,
@@ -549,7 +549,6 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   app.isQuitting = true;
 });
-
 
 
 
