@@ -1,0 +1,68 @@
+﻿{
+  "name": "tracer",
+  "version": "1.0.0",
+  "description": "Tracer - AI-powered real-time assistant overlay",
+  "main": "src/main/main.js",
+  "author": "Tracer by @whereishassan",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "cross-env NODE_ENV=development electron .",
+    "build:win": "electron-builder --win --dir",
+    "build:win:portable": "electron-builder --win portable",
+    "build:mac": "electron-builder --mac --dir",
+    "build:mac:dmg": "electron-builder --mac dmg",
+    "build:all": "electron-builder --win --mac",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "dependencies": {
+    "electron-store": "^6.0.1",
+    "mammoth": "^1.12.0",
+    "pdf-parse": "^2.4.5",
+    "pdf-parse-new": "^2.0.0"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1",
+    "cross-env": "^7.0.3"
+  },
+  "build": {
+    "appId": "com.tracer.app",
+    "productName": "Tracer",
+    "directories": {
+      "output": "../builds"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/tracer-icon.ico"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": ["x64", "arm64"]
+        }
+      ],
+      "icon": "assets/tracer-icon.png",
+      "category": "public.app-category.productivity",
+      "darkModeSupport": true,
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "portable": {
+      "artifactName": "Tracer-Portable.exe"
+    }
+  }
+}

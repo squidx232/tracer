@@ -1,0 +1,232 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tracer</title>
+  <link rel="stylesheet" href="styles/overlay.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Title Bar (draggable) -->
+    <div id="titlebar">
+      <div id="titlebar-drag">
+        <div class="app-logo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" fill="#00e676"/>
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+          </svg>
+        </div>
+        <span class="app-title">Tracer</span>
+        <span class="status-indicator" id="status-dot"></span>
+      </div>
+      <div id="titlebar-controls">
+        <button id="btn-new-session" class="titlebar-btn" title="New Session">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        </button>
+        <button id="btn-settings" class="titlebar-btn" title="Settings">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button id="btn-stealth" class="titlebar-btn" title="Stealth mode">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button id="btn-minimize" class="titlebar-btn" title="Hide to tray">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div id="content-area">
+      <!-- Welcome message -->
+      <div id="welcome" class="response-card welcome-card">
+        <div class="card-body">
+          <p class="welcome-text">Your AI assistant is ready.</p>
+          <div class="shortcut-list">
+            <div class="shortcut-item"><kbd>Ctrl+Shift+S</kbd><span>Capture &amp; analyze screen</span></div>
+            <div class="shortcut-item"><kbd>Ctrl+Shift+A</kbd><span>Toggle audio capture</span></div>
+            <div class="shortcut-item"><kbd>Ctrl+Shift+Space</kbd><span>Show/hide overlay</span></div>
+            <div class="shortcut-item"><kbd>Ctrl+Shift+H</kbd><span>Stealth mode</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Responses will be injected here -->
+      <div id="responses"></div>
+    </div>
+
+    <!-- Audio Transcript Area (collapsible) -->
+    <div id="transcript-area" class="hidden">
+      <div id="transcript-header">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        <span>Live Transcript</span>
+        <button id="btn-clear-transcript" class="icon-btn small" title="Clear transcript">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>
+      </div>
+      <div id="transcript-content">
+        <div id="transcript-text" class="transcript-text"></div>
+        <span id="transcript-interim" class="transcript-interim"></span>
+      </div>
+    </div>
+
+    <!-- Audio Level -->
+    <div id="audio-level-container" class="hidden">
+      <div id="audio-level-bar"><div id="audio-level-fill"></div></div>
+    </div>
+
+    <!-- Quick Input -->
+    <div id="input-area">
+      <div class="input-wrapper">
+        <input type="text" id="user-input" placeholder="Ask anything... (Enter to send)" autocomplete="off">
+        <button id="btn-send" class="icon-btn send-btn" title="Send">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </div>
+      <div class="input-actions">
+        <button id="btn-capture" class="action-btn" title="Capture screen (Ctrl+Shift+S)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          Screen
+        </button>
+        <select id="audio-mode" class="action-select" title="Audio source">
+          <option value="both">Both (recommended)</option>
+          <option value="system">System Audio only</option>
+          <option value="mic">Microphone only</option>
+        </select>
+        <button id="btn-audio" class="action-btn" title="Toggle audio (Ctrl+Shift+A)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+          Start
+        </button>
+      </div>
+    </div>
+
+    <!-- Settings Panel (hidden by default) -->
+    <div id="settings-panel" class="hidden">
+      <div class="settings-header">
+        <h3>Settings</h3>
+        <button id="btn-close-settings" class="icon-btn">&times;</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group" id="mistral-key-group">
+          <label for="setting-api-key">Mistral API Key</label>
+          <input type="password" id="setting-api-key" placeholder="Enter your API key">
+        </div>
+        <div class="setting-group">
+          <label for="setting-transcription-provider">Transcription Provider</label>
+          <select id="setting-transcription-provider">
+            <option value="groq">Groq Whisper (recommended)</option>
+            <option value="mistral">Mistral Voxtral</option>
+          </select>
+        </div>
+        <div class="setting-group" id="groq-key-group">
+          <label for="setting-groq-key">Groq API Key</label>
+          <input type="password" id="setting-groq-key" placeholder="Get free key at console.groq.com">
+          <small>Only needed for Groq provider. Free at console.groq.com</small>
+        </div>
+        <div class="setting-group">
+          <label for="setting-resume">Resume / Background</label>
+          <textarea id="setting-resume" rows="4" placeholder="Paste your resume or key skills here for personalized responses..."></textarea>
+          <div class="setting-row">
+            <button id="btn-load-resume" class="action-btn small" title="Load from file">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              Load File
+            </button>
+            <input type="file" id="resume-file-input" accept=".txt,.md,.pdf,.doc,.docx" style="display:none;">
+            <small>Paste text or load a .txt file</small>
+          </div>
+        </div>
+        <div class="setting-group">
+          <label for="setting-job-desc">Job Description</label>
+          <textarea id="setting-job-desc" rows="4" placeholder="Paste the job description you're interviewing for..."></textarea>
+          <small>AI responses will be tailored to this role</small>
+        </div>
+        <div class="setting-group">
+          <label for="setting-response-length">Response Length</label>
+          <select id="setting-response-length">
+            <option value="short">Short (quick bullet points)</option>
+            <option value="medium" selected>Medium (balanced)</option>
+            <option value="long">Long (detailed)</option>
+            <option value="longer">Longer (comprehensive)</option>
+          </select>
+          <small>Controls how detailed AI responses will be</small>
+        </div>
+        <div class="setting-group">
+          <label for="setting-llm-provider">AI Provider (for responses)</label>
+          <select id="setting-llm-provider">
+            <option value="mistral">Mistral AI</option>
+            <option value="groq">Groq (free)</option>
+          </select>
+          <small>Groq is 100% free. Screen analysis always uses Mistral (vision).</small>
+        </div>
+        <div class="setting-group">
+          <label for="setting-model">Model</label>
+          <select id="setting-model">
+            <optgroup label="Mistral Models" id="mistral-models">
+              <option value="mistral-large-latest">Mistral Large</option>
+              <option value="mistral-medium-latest">Mistral Medium</option>
+              <option value="mistral-small-latest">Mistral Small</option>
+              <option value="open-mistral-nemo">Mistral Nemo</option>
+              <option value="codestral-latest">Codestral</option>
+            </optgroup>
+            <optgroup label="Groq Models" id="groq-models">
+              <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
+              <option value="llama-3.1-8b-instant">Llama 3.1 8B (fast)</option>
+              <option value="mixtral-8x7b-32768">Mixtral 8x7B</option>
+              <option value="gemma2-9b-it">Gemma 2 9B</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label for="setting-opacity">Overlay Opacity</label>
+          <div class="setting-row">
+            <input type="range" id="setting-opacity" min="10" max="100" value="90">
+            <span id="opacity-value">90%</span>
+          </div>
+        </div>
+        <div class="setting-group">
+          <label for="setting-audio-lang">Audio Language</label>
+          <select id="setting-audio-lang">
+            <option value="auto">Auto-detect (recommended)</option>
+            <option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="ar-SA">Arabic (Ø¹Ø±Ø¨ÙŠ)</option>
+            <option value="es-ES">Spanish</option>
+            <option value="fr-FR">French</option>
+            <option value="de-DE">German</option>
+            <option value="zh-CN">Chinese</option>
+            <option value="ja-JP">Japanese</option>
+          </select>
+          <small>Auto-detect works for mixed Arabic/English conversations</small>
+        </div>
+        <div class="setting-group">
+          <label for="setting-system-audio">System Audio Source</label>
+          <select id="setting-system-audio">
+            <option value="default">Default (Screen Loopback)</option>
+          </select>
+          <small>Select "Stereo Mix" or a virtual cable if calls aren't captured. Enable Stereo Mix in Windows Sound Settings â†’ Recording.</small>
+        </div>
+        <div class="setting-group">
+          <label for="setting-mic-device">Microphone Input</label>
+          <select id="setting-mic-device">
+            <option value="default">Default Microphone</option>
+          </select>
+          <div id="mic-test-container">
+            <div id="mic-test-bar"><div id="mic-test-fill"></div></div>
+            <button id="btn-test-mic" class="action-btn small" title="Test microphone">Test Mic</button>
+          </div>
+        </div>
+        <div class="setting-group">
+          <label class="checkbox-label">
+            <input type="checkbox" id="setting-auto-analyze" checked>
+            <span>Auto-analyze audio after silence</span>
+          </label>
+        </div>
+        <button id="btn-save-settings" class="primary-btn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../services/audioCapture.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>
