@@ -1,328 +1,274 @@
-# 🟢 Tracer - AI-Powered Real-Time Assistant
+# Tracer
 
-An Electron desktop overlay app that provides real-time AI assistance using Mistral AI and Groq.
+A cross-platform desktop overlay application that provides real-time AI assistance. Built with Electron, Tracer captures screen content and audio, transcribes speech, and delivers AI-powered responses through a lightweight always-on-top interface.
 
 Developed by [@whereishassan](https://linkedin.com/in/whereishassan)
 
 ---
 
-## ✨ Features
+## Table of Contents
 
-- **🖥️ Screen Capture & Analysis** — Capture your screen and get AI-powered analysis (uses Mistral Vision)
-- **🎙️ Audio Capture & Transcription** — Real-time audio transcription (system audio + microphone)
-- **💬 AI Chat** — Chat with AI directly from the overlay
-- **👁️ Stealth Mode** — Click the eye icon to hide from screen sharing while staying visible to you
-- **📏 Response Length Control** — Choose Short, Medium, Long, or Longer AI responses
-- **📄 Document Upload** — Upload PDF and Word documents for AI analysis
-- **🔑 Flexible API Keys** — Use Mistral, Groq, or both — only the active provider's key is required
-- **🖥️ Cross-Platform** — Works on Windows and macOS
-
----
-
-## 📁 Project Structure
-
-```
-Tracer/
-├── source/                        # Cross-platform source code
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── main.js            # Electron main process
-│   │   │   └── preload.js         # IPC bridge (renderer <-> main)
-│   │   ├── renderer/
-│   │   │   ├── index.html         # App UI
-│   │   │   ├── renderer.js        # Frontend logic
-│   │   │   └── styles/
-│   │   │       └── overlay.css    # App styling
-│   │   ├── services/
-│   │   │   ├── mistralAI.js       # Mistral + Groq AI integration
-│   │   │   ├── screenCapture.js   # Screen capture (Electron desktopCapturer)
-│   │   │   └── audioCapture.js    # Audio recording & transcription
-│   │   └── utils/
-│   │       ├── configStore.js     # Persistent settings (electron-store)
-│   │       ├── hotkeyManager.js   # Global hotkey registration
-│   │       └── iconHelper.js      # Icon utilities
-│   ├── assets/
-│   │   ├── tracer-icon.ico        # Windows icon
-│   │   ├── tracer-icon.png        # macOS icon
-│   │   └── tray-icon.png          # System tray icon
-│   ├── build/
-│   │   └── entitlements.mac.plist # macOS permissions (mic, screen, camera)
-│   ├── package.json               # Dependencies & build configuration
-│   ├── build-mac.sh               # macOS build script
-│   └── build-win.bat              # Windows build script
-├── builds/
-│   ├── Windows/                   # Windows portable build (ready to use)
-│   └── Mac/                       # macOS build (see instructions below)
-├── Tracer-Source.zip              # Zipped source (for transfer to Mac)
-└── README.md                      # This file
-```
+- [Features](#features)
+- [Supported Platforms](#supported-platforms)
+- [Installation](#installation)
+- [Building from Source](#building-from-source)
+- [Configuration](#configuration)
+- [Usage](#usage)
+- [Stealth Mode](#stealth-mode)
+- [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Troubleshooting](#troubleshooting)
+- [License](#license)
 
 ---
 
-## 🍎 Building on macOS — Complete Step-by-Step Guide
+## Features
 
-### Step 1: Install Homebrew (if you don't have it)
+- **Screen Capture and Analysis** -- Capture your screen and receive AI-powered analysis using Mistral Vision.
+- **Audio Capture and Transcription** -- Real-time audio transcription from system audio and microphone input.
+- **AI Chat** -- Interact with AI directly from the overlay interface.
+- **Stealth Mode** -- Hide the application from screen sharing and recording tools while keeping it visible on your display.
+- **Response Length Control** -- Configure AI response detail level: Short, Medium, Long, or Longer.
+- **Document Upload** -- Upload and analyze PDF and Word documents.
+- **Multi-Provider Support** -- Choose between Mistral AI and Groq for transcription and response generation. Only the selected provider's API key is required.
+- **Persistent Configuration** -- Settings are saved locally and persist across sessions.
 
-Homebrew is the package manager for macOS. Open **Terminal** (Cmd + Space → type "Terminal") and run:
+---
+
+## Supported Platforms
+
+| Platform | Architecture | Format |
+|----------|-------------|--------|
+| Windows 10/11 | x64 | Portable executable |
+| macOS 12+ | Intel (x64) and Apple Silicon (arm64) | .app bundle |
+
+---
+
+## Installation
+
+### Windows
+
+1. Download `Tracer-Portable.exe` from the [Releases](https://github.com/squidx232/tracer/releases) page.
+2. Run the executable. No installation is required.
+
+### macOS
+
+1. Download `Tracer-macOS.zip` from the [Releases](https://github.com/squidx232/tracer/releases) page.
+2. Unzip the archive.
+3. Remove the quarantine attribute (required for unsigned applications):
+   ```bash
+   xattr -cr Tracer.app
+   ```
+4. Move `Tracer.app` to your Applications folder.
+5. Right-click the application and select "Open" on the first launch.
+
+> Note: macOS may display a warning because the application is not signed with an Apple Developer certificate. The `xattr -cr` command resolves this. You only need to run it once per downloaded version.
+
+---
+
+## Building from Source
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org) v18 or later
+- npm (included with Node.js)
+
+#### macOS Additional Prerequisites
+
+If you do not have Node.js installed, install it via Homebrew:
 
 ```bash
+# Install Homebrew (if not already installed)
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```
 
-After installation, follow the on-screen instructions to add Homebrew to your PATH. Usually:
-
-```bash
-# For Apple Silicon (M1/M2/M3/M4):
-echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-eval "$(/opt/homebrew/bin/brew shellenv)"
-
-# For Intel Mac:
-echo 'eval "$(/usr/local/bin/brew shellenv)"' >> ~/.zprofile
-eval "$(/usr/local/bin/brew shellenv)"
-```
-
-Verify it works:
-```bash
-brew --version
-```
-
----
-
-### Step 2: Install Node.js and npm
-
-```bash
+# Install Node.js
 brew install node
+
+# Verify installation
+node --version
+npm --version
 ```
 
-Verify both are installed:
-```bash
-node --version    # Should show v18+ or v20+
-npm --version     # Should show 9+ or 10+
-```
-
----
-
-### Step 3: Transfer the Source Code to your Mac
-
-**Option A — USB Drive:**
-1. Copy `Tracer-Source.zip` to a USB drive
-2. Plug into your Mac
-3. Copy to your Desktop or Documents folder
-4. Double-click to unzip
-
-**Option B — AirDrop:**
-1. Right-click `Tracer-Source.zip` → Share → AirDrop
-2. Accept on your Mac
-3. It will be in your Downloads folder
-
-**Option C — Cloud (Google Drive / OneDrive / iCloud):**
-1. Upload `Tracer-Source.zip` to your cloud storage
-2. Download it on your Mac
-
-**Option D — Git (if you push to a repo):**
-```bash
-git clone <your-repo-url>
-cd Tracer/source
-```
-
----
-
-### Step 4: Unzip and Open in Terminal
+### Clone the Repository
 
 ```bash
-# Navigate to where you saved the zip (example: Downloads)
-cd ~/Downloads
-
-# Unzip (skip if already unzipped)
-unzip Tracer-Source.zip -d Tracer-Source
-
-# Enter the source directory
-cd Tracer-Source
+git clone https://github.com/squidx232/tracer.git
+cd tracer
 ```
 
----
-
-### Step 5: Install Dependencies
+### Install Dependencies
 
 ```bash
 npm install
 ```
 
-This will:
-- Download Electron
-- Download electron-builder
-- Install all required Node.js packages
-
-⏱️ This may take 2-5 minutes on first run.
-
----
-
-### Step 6: Test the App (Development Mode)
-
-Before building, test that everything works:
+### Run in Development Mode
 
 ```bash
 npm start
 ```
 
-The Tracer overlay should appear. Test the features:
-- ✅ Settings panel opens
-- ✅ API key fields work
-- ✅ Response length selector visible
-- ✅ Screen capture works
+### Build for Distribution
 
-Press `Ctrl+C` in Terminal to stop the dev version.
+**Windows:**
+```bash
+npm run build:win:portable
+```
+Output: `dist/Tracer-Portable.exe`
 
----
-
-### Step 7: Build the macOS App
-
-**Option A — Build a .app folder (fastest):**
+**macOS:**
 ```bash
 npm run build:mac
 ```
+Output: `dist/mac-arm64/Tracer.app` (Apple Silicon) or `dist/mac/Tracer.app` (Intel)
 
-Your built app will be at: `../builds/mac-arm64/Tracer.app` (Apple Silicon) or `../builds/mac/Tracer.app` (Intel)
-
-**Option B — Build a .dmg installer:**
+**macOS DMG installer:**
 ```bash
 npm run build:mac:dmg
 ```
 
-Your DMG will be at: `../builds/Tracer-1.0.0.dmg`
+### Automated Builds (CI/CD)
+
+This repository includes a GitHub Actions workflow that automatically builds both Windows and macOS versions on every push to the `main` branch. Build artifacts are available in the Actions tab of the repository.
 
 ---
 
-### Step 8: Run the Built App
+## Configuration
 
-```bash
-# Option A: Double-click Tracer.app in Finder
-open ../builds/mac-arm64/Tracer.app
-
-# Option B: Drag Tracer.app to your Applications folder
-cp -r ../builds/mac-arm64/Tracer.app /Applications/
-```
-
----
-
-### Step 9: Grant macOS Permissions
-
-macOS will ask for permissions the first time you run Tracer:
-
-1. **Screen Recording** — Required for screen capture
-   - System Settings → Privacy & Security → Screen Recording → Enable Tracer
-
-2. **Microphone** — Required for audio capture
-   - System Settings → Privacy & Security → Microphone → Enable Tracer
-
-3. **Accessibility** — May be needed for global hotkeys
-   - System Settings → Privacy & Security → Accessibility → Enable Tracer
-
-⚠️ **"App is damaged" warning?** Since the app isn't signed with an Apple Developer certificate, macOS may block it. To fix:
-```bash
-# Remove the quarantine flag
-xattr -cr /Applications/Tracer.app
-# OR right-click the app → Open → click "Open" in the dialog
-```
-
----
-
-## 🪟 Building on Windows
-
-### Step 1: Install Node.js
-Download and install from [https://nodejs.org](https://nodejs.org) (LTS version recommended).
-
-### Step 2: Build
-```cmd
-cd source
-npm install
-npm run build:win:portable
-```
-
-Your portable exe will be at: `..\builds\Tracer-Portable.exe`
-
-Or use the build script:
-```cmd
-build-win.bat
-```
-
----
-
-## 🚀 Running in Development Mode (Both Platforms)
-
-```bash
-cd source
-npm install    # Only needed first time
-npm start
-```
-
----
-
-## ⚙️ Configuration
+Open the application and click the gear icon to access Settings.
 
 ### API Keys
-Open Tracer → click the ⚙️ gear icon → Settings:
 
-| Setting | Required? | Notes |
-|---------|-----------|-------|
-| **Mistral API Key** | Required for screen capture | Get from [console.mistral.ai](https://console.mistral.ai) |
-| **Groq API Key** | Optional | Get from [console.groq.com](https://console.groq.com) — faster transcription |
+| Provider | Required | Purpose | Where to Obtain |
+|----------|----------|---------|-----------------|
+| Mistral AI | Required for screen analysis; optional for chat and transcription | Vision-based screen analysis, chat, transcription | [console.mistral.ai](https://console.mistral.ai) |
+| Groq | Optional | Faster transcription and chat responses | [console.groq.com](https://console.groq.com) |
 
-You only need the API key for the provider you select. Exception: screen analysis always uses Mistral Vision.
+You only need to provide an API key for the provider you intend to use. The exception is screen analysis, which always requires a Mistral API key (Groq does not offer a vision model).
 
-### Providers
-- **Transcription Provider** — Mistral or Groq (Groq is faster)
-- **LLM Provider** — Mistral or Groq (choose your preference)
-- **Response Length** — Short / Medium / Long / Longer
+### Provider Selection
 
-### Default Hotkeys
-| Hotkey | Action |
-|--------|--------|
-| `Ctrl+Shift+Space` | Toggle overlay visibility |
-| `Ctrl+Shift+S` | Capture & analyze screen |
-| `Ctrl+Shift+A` | Start/stop audio recording |
+- **Transcription Provider** -- Choose Mistral or Groq for audio transcription.
+- **LLM Provider** -- Choose Mistral or Groq for AI chat responses.
 
-On macOS, `Ctrl` is replaced with `Cmd` (`⌘`).
+### Response Length
 
----
+Control the verbosity of AI responses:
 
-## 🛡️ Stealth Mode
-
-Click the **👁️ eye icon** in the title bar to activate stealth mode:
-- **Your screen**: Tracer remains fully visible and usable
-- **Screen share / recording**: Tracer appears as a black/blank rectangle — completely hidden from interviewers or anyone viewing your screen
-
-Click the eye icon again to disable stealth mode.
+| Setting | Description |
+|---------|-------------|
+| Short | Concise bullet points, 3-5 lines maximum |
+| Medium | Balanced detail with structured formatting (default) |
+| Long | Detailed explanations with examples and context |
+| Longer | Comprehensive coverage including edge cases and extended analysis |
 
 ---
 
-## 🔧 Troubleshooting
+## Usage
 
-### "Mistral API key not configured"
-- Make sure you've entered your Mistral API key in Settings
-- Screen capture always requires a Mistral key (uses Vision API)
-- For chat/audio only, you can use just a Groq key
+1. Launch the application.
+2. Configure your API key(s) in Settings.
+3. Select your preferred transcription and LLM providers.
+4. Use the overlay controls or keyboard shortcuts to capture screen content, record audio, or chat with the AI.
+
+---
+
+## Stealth Mode
+
+Click the eye icon in the title bar to activate stealth mode. When enabled:
+
+- **Your display:** The application remains fully visible and interactive.
+- **Screen sharing and recording:** The application window appears as a blank or black rectangle, completely hidden from anyone viewing your shared screen.
+
+Click the eye icon again to disable stealth mode and restore normal visibility in screen captures.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| Ctrl+Shift+Space | Toggle overlay visibility |
+| Ctrl+Shift+S | Capture and analyze screen |
+| Ctrl+Shift+A | Start or stop audio recording |
+
+On macOS, substitute Ctrl with Cmd.
+
+---
+
+## Project Structure
+
+```
+tracer/
+  src/
+    main/
+      main.js              -- Electron main process
+      preload.js           -- IPC bridge between main and renderer
+    renderer/
+      index.html           -- Application interface
+      renderer.js          -- Frontend logic and rendering
+      styles/
+        overlay.css        -- Application styling
+    services/
+      mistralAI.js         -- Mistral AI and Groq integration
+      screenCapture.js     -- Screen capture via Electron desktopCapturer
+      audioCapture.js      -- Audio recording and transcription
+    utils/
+      configStore.js       -- Persistent configuration storage
+      hotkeyManager.js     -- Global hotkey registration
+      iconHelper.js        -- Icon utilities
+  assets/
+    tracer-icon.ico        -- Windows application icon
+    tracer-icon.png        -- macOS application icon
+    tray-icon.png          -- System tray icon
+  .github/
+    workflows/
+      build.yml            -- CI/CD pipeline for automated builds
+  package.json             -- Dependencies and build configuration
+```
+
+---
+
+## Troubleshooting
 
 ### macOS: "Tracer is damaged and can't be opened"
+
+Remove the quarantine attribute:
 ```bash
 xattr -cr /path/to/Tracer.app
 ```
 
-### macOS: Screen capture shows black screen
-- Go to System Settings → Privacy & Security → Screen Recording
-- Enable Tracer
-- Restart the app
+### macOS: Screen capture returns a black image
 
-### macOS: Audio not working
-- Go to System Settings → Privacy & Security → Microphone
-- Enable Tracer
-- Restart the app
+Grant screen recording permission:
+1. Open System Settings.
+2. Navigate to Privacy and Security, then Screen Recording.
+3. Enable Tracer.
+4. Restart the application.
 
-### Windows: Screen capture "Access denied"
-The app uses Electron's built-in screen capture — no external tools needed. If this happens, try running as Administrator.
+### macOS: Audio capture is not working
+
+Grant microphone permission:
+1. Open System Settings.
+2. Navigate to Privacy and Security, then Microphone.
+3. Enable Tracer.
+4. Restart the application.
+
+### "Mistral API key not configured"
+
+- Verify that your Mistral API key is entered in Settings.
+- Screen capture always requires a Mistral API key regardless of the selected LLM provider.
+- For chat and transcription only, you may use Groq without a Mistral key.
+
+### Windows: Application fails to start
+
+Run the application as Administrator or check that your antivirus software is not blocking it.
 
 ---
 
-## 📝 License
+## License
 
-MIT License — Built with ❤️ by [@whereishassan](https://linkedin.com/in/whereishassan)
+MIT License
+
+---
+
+Built by [@whereishassan](https://linkedin.com/in/whereishassan)
