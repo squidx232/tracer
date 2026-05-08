@@ -23,19 +23,18 @@
   },
   "devDependencies": {
     "electron": "^28.0.0",
-    "electron-builder": "^24.9.1",
+    "electron-builder": "^25.1.8",
     "cross-env": "^7.0.3"
   },
   "build": {
     "appId": "com.tracer.app",
     "productName": "Tracer",
     "directories": {
-      "output": "../builds"
+      "output": "dist"
     },
     "files": [
       "src/**/*",
       "assets/**/*",
-      "node_modules/**/*",
       "package.json"
     ],
     "win": {
@@ -51,15 +50,13 @@
       "target": [
         {
           "target": "dir",
-          "arch": ["x64", "arm64"]
+          "arch": ["universal"]
         }
       ],
       "icon": "assets/tracer-icon.png",
       "category": "public.app-category.productivity",
       "darkModeSupport": true,
-      "hardenedRuntime": true,
-      "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist"
+      "identity": null
     },
     "portable": {
       "artifactName": "Tracer-Portable.exe"
