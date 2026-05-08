@@ -6,6 +6,9 @@ on:
     tags: [ 'v*' ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -25,7 +28,7 @@ jobs:
         run: npm install
 
       - name: Build macOS app
-        run: npx electron-builder --mac dir --config.mac.identity=null
+        run: npx electron-builder --mac dir --config.mac.identity=null --publish=never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -75,7 +78,7 @@ jobs:
         run: npm install
 
       - name: Build Windows portable
-        run: npx electron-builder --win portable
+        run: npx electron-builder --win portable --publish=never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
