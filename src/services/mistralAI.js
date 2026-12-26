@@ -1,5 +1,29 @@
 ﻿const https = require('https');
 
+const DEPRECATED_GROQ_MODELS = new Set([
+  'gemma2-9b-it',
+  'mixtral-8x7b-32768',
+  'llama3-70b-8192',
+  'llama3-8b-8192',
+  'gemma-7b-it',
+  'llama-3.2-1b-preview',
+  'llama-3.2-3b-preview',
+  'llama-3.2-11b-vision-preview',
+  'llama-3.2-90b-vision-preview',
+  'meta-llama/llama-4-maverick-17b-128e-instruct'
+]);
+
+const GROQ_MODEL_PRIORITY = [
+  'openai/gpt-oss-120b',
+  'llama-3.3-70b-versatile',
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+  'qwen/qwen3-32b',
+  'openai/gpt-oss-20b',
+  'llama-3.1-8b-instant'
+];
+
+const NON_CHAT_GROQ_PATTERN = /(whisper|tts|playai|orpheus|guard|safeguard|embed|moderation|distil-whisper)/i;
+
 class MistralAI {
   constructor(apiKey, model = 'mistral-large-latest') {
     this.apiKey = apiKey;
@@ -59,14 +83,79 @@ Key behaviors:
     };
   }
 
-  async _makeRequest(messages, maxTokens = 2048, forceProvider) {
-    const config = this._getLLMConfig(forceProvider);
-    
-    if (!config.apiKey) {
-      const providerName = (forceProvider || this.llmProvider) === 'groq' ? 'Groq' : 'Mistral';
-      throw new Error(`${providerName} API key not configured. Please set your API key in Settings.`);
+  _isGroqModelError(message = '') {
+    return /does not exist or you do not have access to it|decommissioned|no longer supported|model_not_found/i.test(message);
+  }
+
+  _sortGroqModels(models) {
+    return [...models].sort((a, b) => {
+      const idxA = GROQ_MODEL_PRIORITY.indexOf(a.id);
+      const idxB = GROQ_MODEL_PRIORITY.indexOf(b.id);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.id.localeCompare(b.id);
+    });
+  }
+
+  async fetchGroqModels(apiKeyOverride) {
+    const apiKey = apiKeyOverride || this.groqApiKey || process.env.GROQ_API_KEY || '';
+    if (!apiKey) {
+      throw new Error('Groq API key not configured. Please set your Groq API key in Settings.');
     }
 
+    return new Promise((resolve, reject) => {
+      const options = {
+        hostname: 'api.groq.com',
+        port: 443,
+        path: '/openai/v1/models',
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`
+        }
+      };
+
+      const req = https.request(options, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.error) {
+              reject(new Error(parsed.error.message || 'Failed to fetch Groq models'));
+              return;
+            }
+            const rawList = Array.isArray(parsed.data) ? parsed.data : [];
+            const chatModels = rawList.filter((m) => {
+              if (!m || !m.id) return false;
+              if (m.active === false) return false;
+              if (DEPRECATED_GROQ_MODELS.has(m.id)) return false;
+              if (NON_CHAT_GROQ_PATTERN.test(m.id)) return false;
+              return true;
+            });
+            resolve(this._sortGroqModels(chatModels));
+          } catch (e) {
+            reject(new Error(`Failed to parse Groq models response: ${e.message}`));
+          }
+        });
+      });
+
+      req.on('error', (e) => reject(new Error(`Groq models request failed: ${e.message}`)));
+      req.setTimeout(15000, () => {
+        req.destroy();
+        reject(new Error('Groq models request timed out'));
+      });
+      req.end();
+    });
+  }
+
+  async _resolveGroqFallbackModel(failedModel, apiKey) {
+    const available = await this.fetchGroqModels(apiKey);
+    const candidate = available.find((m) => m.id !== failedModel);
+    return candidate ? candidate.id : null;
+  }
+
+  _sendChatRequest(config, messages, maxTokens) {
     const payload = JSON.stringify({
       model: config.model,
       messages: messages,
@@ -121,6 +210,44 @@ Key behaviors:
       req.write(payload);
       req.end();
     });
+  }
+
+  async _makeRequest(messages, maxTokens = 2048, forceProvider) {
+    const provider = forceProvider || this.llmProvider;
+    const config = this._getLLMConfig(forceProvider);
+    
+    if (!config.apiKey) {
+      const providerName = provider === 'groq' ? 'Groq' : 'Mistral';
+      throw new Error(`${providerName} API key not configured. Please set your API key in Settings.`);
+    }
+
+    if (provider === 'groq' && DEPRECATED_GROQ_MODELS.has(config.model)) {
+      const replacement = await this._resolveGroqFallbackModel(config.model, config.apiKey).catch(() => null);
+      if (replacement) {
+        config.model = replacement;
+        this.model = replacement;
+        if (typeof this.onModelChanged === 'function') {
+          this.onModelChanged(replacement);
+        }
+      }
+    }
+
+    try {
+      return await this._sendChatRequest(config, messages, maxTokens);
+    } catch (err) {
+      if (provider === 'groq' && this._isGroqModelError(err.message)) {
+        const fallbackModel = await this._resolveGroqFallbackModel(config.model, config.apiKey).catch(() => null);
+        if (fallbackModel) {
+          config.model = fallbackModel;
+          this.model = fallbackModel;
+          if (typeof this.onModelChanged === 'function') {
+            this.onModelChanged(fallbackModel);
+          }
+          return await this._sendChatRequest(config, messages, maxTokens);
+        }
+      }
+      throw err;
+    }
   }
 
   async chat(prompt, context = '') {
@@ -316,6 +443,30 @@ ${personalContext}`
 
   async _whisperRequest(hostname, path, apiKey, body, boundary) {
     const https = require('https');
+
+const DEPRECATED_GROQ_MODELS = new Set([
+  'gemma2-9b-it',
+  'mixtral-8x7b-32768',
+  'llama3-70b-8192',
+  'llama3-8b-8192',
+  'gemma-7b-it',
+  'llama-3.2-1b-preview',
+  'llama-3.2-3b-preview',
+  'llama-3.2-11b-vision-preview',
+  'llama-3.2-90b-vision-preview',
+  'meta-llama/llama-4-maverick-17b-128e-instruct'
+]);
+
+const GROQ_MODEL_PRIORITY = [
+  'openai/gpt-oss-120b',
+  'llama-3.3-70b-versatile',
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+  'qwen/qwen3-32b',
+  'openai/gpt-oss-20b',
+  'llama-3.1-8b-instant'
+];
+
+const NON_CHAT_GROQ_PATTERN = /(whisper|tts|playai|orpheus|guard|safeguard|embed|moderation|distil-whisper)/i;
     return new Promise((resolve, reject) => {
       const options = {
         hostname: hostname,

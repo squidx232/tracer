@@ -370,11 +370,40 @@ async function loadSettings() {
     if (settings.profile?.jobDescription) elements.settingJobDesc.value = settings.profile.jobDescription;
     if (settings.response?.length && elements.settingResponseLength) elements.settingResponseLength.value = settings.response.length;
     updateGroqKeyVisibility();
+    await refreshGroqModels(settings.groq?.apiKey, settings.mistral?.model);
     updateModelList();
     loadSystemAudioDevices();
     loadMicDevices();
   } catch (e) {
     console.error('Failed to load settings:', e);
+  }
+}
+
+async function refreshGroqModels(apiKeyOverride, preferredModel) {
+  const groqGroup = document.getElementById('groq-models');
+  if (!groqGroup || !window.api?.getGroqModels) return;
+
+  const key = apiKeyOverride !== undefined ? apiKeyOverride : elements.settingGroqKey.value.trim();
+  if (!key) return;
+
+  try {
+    const res = await window.api.getGroqModels(key);
+    if (res?.success && Array.isArray(res.models) && res.models.length > 0) {
+      const currentVal = preferredModel || elements.settingModel.value;
+      groqGroup.innerHTML = '';
+      res.models.forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = m.id;
+        groqGroup.appendChild(opt);
+      });
+      if (elements.settingLLMProvider.value === 'groq') {
+        const hasCurrent = res.models.some((m) => m.id === currentVal);
+        elements.settingModel.value = hasCurrent ? currentVal : res.models[0].id;
+      }
+    }
+  } catch (e) {
+    console.warn('Could not refresh Groq models:', e);
   }
 }
 
@@ -390,22 +419,21 @@ function updateModelList() {
   const provider = elements.settingLLMProvider.value;
   const mistralGroup = document.getElementById('mistral-models');
   const groqGroup = document.getElementById('groq-models');
-  
+  const mistralValues = mistralGroup ? Array.from(mistralGroup.querySelectorAll('option')).map((o) => o.value) : [];
+  const groqValues = groqGroup ? Array.from(groqGroup.querySelectorAll('option')).map((o) => o.value) : [];
+  const current = elements.settingModel.value;
+
   if (provider === 'groq') {
     if (mistralGroup) mistralGroup.style.display = 'none';
     if (groqGroup) groqGroup.style.display = '';
-    // Auto-select first Groq model if current model is a Mistral one
-    const current = elements.settingModel.value;
-    if (current.includes('mistral') || current.includes('pixtral') || current.includes('codestral') || current.includes('nemo')) {
-      elements.settingModel.value = 'llama-3.3-70b-versatile';
+    if (!groqValues.includes(current) && groqValues.length > 0) {
+      elements.settingModel.value = groqValues[0];
     }
   } else {
     if (mistralGroup) mistralGroup.style.display = '';
     if (groqGroup) groqGroup.style.display = 'none';
-    // Auto-select first Mistral model if current model is a Groq one
-    const current = elements.settingModel.value;
-    if (current.includes('llama') || current.includes('mixtral') || current.includes('gemma')) {
-      elements.settingModel.value = 'mistral-large-latest';
+    if (!mistralValues.includes(current) && mistralValues.length > 0) {
+      elements.settingModel.value = mistralValues[0];
     }
   }
 }
@@ -610,7 +638,18 @@ elements.settingOpacity.addEventListener('input', (e) => {
 });
 
 elements.settingTranscriptionProvider.addEventListener('change', updateGroqKeyVisibility);
-elements.settingLLMProvider.addEventListener('change', () => { updateGroqKeyVisibility(); updateModelList(); });
+elements.settingLLMProvider.addEventListener('change', async () => {
+  updateGroqKeyVisibility();
+  if (elements.settingLLMProvider.value === 'groq') {
+    await refreshGroqModels();
+  }
+  updateModelList();
+});
+elements.settingGroqKey.addEventListener('blur', () => {
+  if (elements.settingLLMProvider.value === 'groq') {
+    refreshGroqModels().then(updateModelList);
+  }
+});
 
 // Mic test button
 elements.btnTestMic.addEventListener('click', () => {

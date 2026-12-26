@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   // Settings
   updateSettings: (settings) => ipcRenderer.invoke('update-settings', settings),
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  getGroqModels: (apiKey) => ipcRenderer.invoke('get-groq-models', apiKey),
 
   // Window control
   windowDrag: (deltaX, deltaY) => ipcRenderer.send('window-drag', { deltaX, deltaY }),

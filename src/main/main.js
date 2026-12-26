@@ -312,11 +312,20 @@ function setupIPC() {
     }
     if (settings['mistral.model']) {
       mistralAI.updateModel(settings['mistral.model']);
+    }
     if (settings['response.length']) {
       mistralAI.setResponseLength(settings['response.length']);
     }
-    }
     return { success: true };
+  });
+
+  ipcMain.handle('get-groq-models', async (event, apiKey) => {
+    try {
+      const models = await mistralAI.fetchGroqModels(apiKey);
+      return { success: true, models };
+    } catch (error) {
+      return { success: false, error: error.message, models: [] };
+    }
   });
 
   ipcMain.handle('get-settings', async () => {
@@ -504,6 +513,9 @@ app.whenReady().then(async () => {
   
   screenCapture = new ScreenCapture();
   mistralAI = new MistralAI(apiKey, model);
+  mistralAI.onModelChanged = (newModel) => {
+    config.set('mistral.model', newModel);
+  };
   
   // Set Groq API key for audio transcription fallback
   const groqKey = config.get('groq.apiKey', process.env.GROQ_API_KEY || '');
