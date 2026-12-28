@@ -1,4 +1,5 @@
-﻿const https = require('https');
+﻿const http = require('http');
+const https = require('https');
 
 const DEPRECATED_GROQ_MODELS = new Set([
   'gemma2-9b-it',
@@ -29,7 +30,11 @@ class MistralAI {
     this.apiKey = apiKey;
     this.model = model;
     this.baseUrl = 'api.mistral.ai';
-    this.llmProvider = 'mistral'; // 'mistral' or 'groq' for text generation
+    this.llmProvider = 'mistral'; // 'mistral', 'groq', 'openai', 'claude', or 'custom'
+    this.openaiApiKey = '';
+    this.claudeApiKey = '';
+    this.customBaseUrl = '';
+    this.customApiKey = '';
     this.conversationHistory = [];
     this.maxHistory = 20;
     this.transcriptionProvider = 'mistral'; // 'mistral' (Voxtral) or 'groq' for audio
@@ -64,19 +69,88 @@ Key behaviors:
     this.llmProvider = provider || 'mistral';
   }
 
-  // Get the correct hostname, API key, and model for the current LLM provider
+  setOpenaiApiKey(key) {
+    this.openaiApiKey = key || '';
+  }
+
+  setClaudeApiKey(key) {
+    this.claudeApiKey = key || '';
+  }
+
+  setCustomConfig(baseUrl, apiKey) {
+    if (baseUrl !== undefined) this.customBaseUrl = (baseUrl || '').trim();
+    if (apiKey !== undefined) this.customApiKey = apiKey || '';
+  }
+
+  _parseBaseUrl(rawUrl, suffixPath) {
+    const cleaned = (rawUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+    const parsed = new URL(cleaned.startsWith('http://') || cleaned.startsWith('https://') ? cleaned : `https://${cleaned}`);
+    const basePath = parsed.pathname.replace(/\/+$/, '');
+    let fullPath = basePath;
+    if (!basePath.endsWith(suffixPath)) {
+      fullPath = `${basePath}${suffixPath}`;
+    }
+    return {
+      isHttp: parsed.protocol === 'http:',
+      hostname: parsed.hostname,
+      port: parsed.port ? parseInt(parsed.port, 10) : (parsed.protocol === 'http:' ? 80 : 443),
+      path: fullPath || suffixPath
+    };
+  }
+
+  // Get the correct endpoint, headers, API key, and model for the current LLM provider
   _getLLMConfig(forceProvider) {
     const provider = forceProvider || this.llmProvider;
     if (provider === 'groq') {
       return {
+        provider,
+        isHttp: false,
         hostname: 'api.groq.com',
+        port: 443,
         path: '/openai/v1/chat/completions',
         apiKey: this.groqApiKey || '',
         model: this.model
       };
     }
+    if (provider === 'openai') {
+      return {
+        provider,
+        isHttp: false,
+        hostname: 'api.openai.com',
+        port: 443,
+        path: '/v1/chat/completions',
+        apiKey: this.openaiApiKey || '',
+        model: this.model
+      };
+    }
+    if (provider === 'claude') {
+      return {
+        provider,
+        isHttp: false,
+        hostname: 'api.anthropic.com',
+        port: 443,
+        path: '/v1/messages',
+        apiKey: this.claudeApiKey || '',
+        model: this.model
+      };
+    }
+    if (provider === 'custom') {
+      const target = this._parseBaseUrl(this.customBaseUrl, '/chat/completions');
+      return {
+        provider,
+        isHttp: target.isHttp,
+        hostname: target.hostname,
+        port: target.port,
+        path: target.path,
+        apiKey: this.customApiKey || '',
+        model: this.model
+      };
+    }
     return {
+      provider: 'mistral',
+      isHttp: false,
       hostname: 'api.mistral.ai',
+      port: 443,
       path: '/v1/chat/completions',
       apiKey: this.apiKey || '',
       model: this.model
@@ -99,51 +173,105 @@ Key behaviors:
   }
 
   async fetchGroqModels(apiKeyOverride) {
-    const apiKey = apiKeyOverride || this.groqApiKey || process.env.GROQ_API_KEY || '';
-    if (!apiKey) {
-      throw new Error('Groq API key not configured. Please set your Groq API key in Settings.');
+    return this.fetchModels('groq', { apiKey: apiKeyOverride });
+  }
+
+  async fetchModels(providerOverride, opts = {}) {
+    const provider = providerOverride || this.llmProvider || 'mistral';
+    let isHttp = false;
+    let hostname = 'api.mistral.ai';
+    let port = 443;
+    let path = '/v1/models';
+    const headers = {};
+
+    if (provider === 'groq') {
+      const apiKey = opts.apiKey !== undefined ? opts.apiKey : (this.groqApiKey || process.env.GROQ_API_KEY || '');
+      if (!apiKey) throw new Error('Groq API key not configured. Please set your Groq API key in Settings.');
+      hostname = 'api.groq.com';
+      path = '/openai/v1/models';
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    } else if (provider === 'openai') {
+      const apiKey = opts.apiKey !== undefined ? opts.apiKey : (this.openaiApiKey || process.env.OPENAI_API_KEY || '');
+      if (!apiKey) throw new Error('OpenAI API key not configured. Please set your OpenAI API key in Settings.');
+      hostname = 'api.openai.com';
+      path = '/v1/models';
+      headers['Authorization'] = `Bearer ${apiKey}`;
+    } else if (provider === 'claude') {
+      const apiKey = opts.apiKey !== undefined ? opts.apiKey : (this.claudeApiKey || process.env.ANTHROPIC_API_KEY || '');
+      if (!apiKey) throw new Error('Claude API key not configured. Please set your Claude API key in Settings.');
+      hostname = 'api.anthropic.com';
+      path = '/v1/models';
+      headers['x-api-key'] = apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+    } else if (provider === 'custom') {
+      const baseUrl = opts.baseUrl !== undefined ? opts.baseUrl : this.customBaseUrl;
+      if (!baseUrl) throw new Error('Custom Base URL is required (e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1).');
+      const target = this._parseBaseUrl(baseUrl, '/models');
+      isHttp = target.isHttp;
+      hostname = target.hostname;
+      port = target.port;
+      path = target.path;
+      const apiKey = opts.apiKey !== undefined ? opts.apiKey : this.customApiKey;
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+    } else {
+      const apiKey = opts.apiKey !== undefined ? opts.apiKey : (this.apiKey || process.env.MISTRAL_API_KEY || '');
+      if (!apiKey) throw new Error('Mistral API key not configured. Please set your Mistral API key in Settings.');
+      hostname = 'api.mistral.ai';
+      path = '/v1/models';
+      headers['Authorization'] = `Bearer ${apiKey}`;
     }
 
+    const transport = isHttp ? http : https;
     return new Promise((resolve, reject) => {
-      const options = {
-        hostname: 'api.groq.com',
-        port: 443,
-        path: '/openai/v1/models',
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`
-        }
-      };
-
-      const req = https.request(options, (res) => {
+      const req = transport.request({ hostname, port, path, method: 'GET', headers }, (res) => {
         let data = '';
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
           try {
             const parsed = JSON.parse(data);
             if (parsed.error) {
-              reject(new Error(parsed.error.message || 'Failed to fetch Groq models'));
+              reject(new Error(parsed.error.message || `Failed to fetch ${provider} models`));
               return;
             }
             const rawList = Array.isArray(parsed.data) ? parsed.data : [];
-            const chatModels = rawList.filter((m) => {
-              if (!m || !m.id) return false;
-              if (m.active === false) return false;
-              if (DEPRECATED_GROQ_MODELS.has(m.id)) return false;
-              if (NON_CHAT_GROQ_PATTERN.test(m.id)) return false;
-              return true;
-            });
-            resolve(this._sortGroqModels(chatModels));
+            if (provider === 'groq') {
+              const chatModels = rawList.filter((m) => {
+                if (!m || !m.id) return false;
+                if (m.active === false) return false;
+                if (DEPRECATED_GROQ_MODELS.has(m.id)) return false;
+                if (NON_CHAT_GROQ_PATTERN.test(m.id)) return false;
+                return true;
+              });
+              resolve(this._sortGroqModels(chatModels));
+              return;
+            }
+            if (provider === 'openai') {
+              const chatModels = rawList
+                .filter((m) => m && m.id && /^(gpt-|o1|o3|o4|chatgpt-)/i.test(m.id) && !/(realtime|audio|tts|whisper|image|dall-e|embedding|moderation|transcribe)/i.test(m.id))
+                .sort((a, b) => a.id.localeCompare(b.id));
+              resolve(chatModels);
+              return;
+            }
+            // Mistral, Claude, and Custom endpoints
+            const seen = new Set();
+            const models = rawList
+              .filter((m) => {
+                if (!m || !m.id || seen.has(m.id)) return false;
+                seen.add(m.id);
+                return true;
+              })
+              .map((m) => ({ id: m.id, display_name: m.display_name || m.name || m.id }));
+            resolve(models);
           } catch (e) {
-            reject(new Error(`Failed to parse Groq models response: ${e.message}`));
+            reject(new Error(`Failed to parse ${provider} models response: ${e.message}`));
           }
         });
       });
 
-      req.on('error', (e) => reject(new Error(`Groq models request failed: ${e.message}`)));
+      req.on('error', (e) => reject(new Error(`${provider} models request failed: ${e.message}`)));
       req.setTimeout(15000, () => {
         req.destroy();
-        reject(new Error('Groq models request timed out'));
+        reject(new Error(`${provider} models request timed out`));
       });
       req.end();
     });
@@ -156,28 +284,68 @@ Key behaviors:
   }
 
   _sendChatRequest(config, messages, maxTokens) {
-    const payload = JSON.stringify({
-      model: config.model,
-      messages: messages,
-      max_tokens: maxTokens,
-      temperature: 0.3,
-      stream: false
-    });
+    const headers = { 'Content-Type': 'application/json' };
+    let bodyObj;
+
+    if (config.provider === 'claude') {
+      headers['x-api-key'] = config.apiKey;
+      headers['anthropic-version'] = '2023-06-01';
+      const systemParts = messages.filter((m) => m.role === 'system').map((m) => typeof m.content === 'string' ? m.content : '');
+      const claudeMessages = messages
+        .filter((m) => m.role !== 'system')
+        .map((m) => {
+          if (Array.isArray(m.content)) {
+            return {
+              role: m.role,
+              content: m.content.map((part) => {
+                if (part.type === 'image_url' && part.image_url?.url) {
+                  const match = part.image_url.url.match(/^data:([^;]+);base64,(.+)$/);
+                  if (match) {
+                    return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } };
+                  }
+                }
+                return part;
+              })
+            };
+          }
+          return { role: m.role, content: m.content };
+        });
+      bodyObj = {
+        model: config.model,
+        max_tokens: maxTokens,
+        temperature: 0.3,
+        messages: claudeMessages
+      };
+      if (systemParts.length > 0) {
+        bodyObj.system = systemParts.join('\n\n');
+      }
+    } else {
+      if (config.apiKey) {
+        headers['Authorization'] = `Bearer ${config.apiKey}`;
+      }
+      bodyObj = {
+        model: config.model,
+        messages: messages,
+        max_tokens: maxTokens,
+        temperature: 0.3,
+        stream: false
+      };
+    }
+
+    const payload = JSON.stringify(bodyObj);
+    headers['Content-Length'] = Buffer.byteLength(payload);
+    const transport = config.isHttp ? http : https;
 
     return new Promise((resolve, reject) => {
       const options = {
         hostname: config.hostname,
-        port: 443,
+        port: config.port || (config.isHttp ? 80 : 443),
         path: config.path,
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${config.apiKey}`,
-          'Content-Length': Buffer.byteLength(payload)
-        }
+        headers
       };
 
-      const req = https.request(options, (res) => {
+      const req = transport.request(options, (res) => {
         let data = '';
         res.on('data', (chunk) => { data += chunk; });
         res.on('end', () => {
@@ -186,6 +354,10 @@ Key behaviors:
             if (parsed.error) {
               reject(new Error(parsed.error.message || 'API error'));
               return;
+            }
+            if (config.provider === 'claude' && Array.isArray(parsed.content)) {
+              const text = parsed.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+              if (text) { resolve(text); return; }
             }
             if (parsed.choices && parsed.choices[0]) {
               resolve(parsed.choices[0].message.content);
@@ -216,9 +388,12 @@ Key behaviors:
     const provider = forceProvider || this.llmProvider;
     const config = this._getLLMConfig(forceProvider);
     
-    if (!config.apiKey) {
-      const providerName = provider === 'groq' ? 'Groq' : 'Mistral';
-      throw new Error(`${providerName} API key not configured. Please set your API key in Settings.`);
+    if (!config.apiKey && provider !== 'custom') {
+      const names = { groq: 'Groq', openai: 'OpenAI', claude: 'Claude', mistral: 'Mistral' };
+      throw new Error(`${names[provider] || provider} API key not configured. Please set your API key in Settings.`);
+    }
+    if (provider === 'custom' && !this.customBaseUrl) {
+      throw new Error('Custom Base URL not configured. Please set it in Settings.');
     }
 
     if (provider === 'groq' && DEPRECATED_GROQ_MODELS.has(config.model)) {
@@ -235,13 +410,14 @@ Key behaviors:
     try {
       return await this._sendChatRequest(config, messages, maxTokens);
     } catch (err) {
-      if (provider === 'groq' && this._isGroqModelError(err.message)) {
-        const fallbackModel = await this._resolveGroqFallbackModel(config.model, config.apiKey).catch(() => null);
-        if (fallbackModel) {
-          config.model = fallbackModel;
-          this.model = fallbackModel;
+      if (this._isGroqModelError(err.message)) {
+        const available = await this.fetchModels(provider).catch(() => []);
+        const candidate = available.find((m) => m.id !== config.model);
+        if (candidate) {
+          config.model = candidate.id;
+          this.model = candidate.id;
           if (typeof this.onModelChanged === 'function') {
-            this.onModelChanged(fallbackModel);
+            this.onModelChanged(candidate.id);
           }
           return await this._sendChatRequest(config, messages, maxTokens);
         }
@@ -442,7 +618,8 @@ ${personalContext}`
   }
 
   async _whisperRequest(hostname, path, apiKey, body, boundary) {
-    const https = require('https');
+    const http = require('http');
+const https = require('https');
 
 const DEPRECATED_GROQ_MODELS = new Set([
   'gemma2-9b-it',

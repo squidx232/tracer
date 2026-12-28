@@ -155,28 +155,63 @@
           <select id="setting-llm-provider">
             <option value="mistral">Mistral AI</option>
             <option value="groq">Groq (free)</option>
+            <option value="openai">OpenAI</option>
+            <option value="claude">Anthropic Claude</option>
+            <option value="custom">Custom / Open-Source (OpenAI-compatible)</option>
           </select>
-          <small>Groq is 100% free. Screen analysis always uses Mistral (vision).</small>
+          <small>Groq is 100% free. Screen analysis uses Mistral (vision).</small>
+        </div>
+        <div class="setting-group" id="openai-key-group" style="display:none;">
+          <label for="setting-openai-key">OpenAI API Key</label>
+          <input type="password" id="setting-openai-key" placeholder="sk-...">
+        </div>
+        <div class="setting-group" id="claude-key-group" style="display:none;">
+          <label for="setting-claude-key">Claude API Key</label>
+          <input type="password" id="setting-claude-key" placeholder="sk-ant-...">
+        </div>
+        <div class="setting-group" id="custom-provider-group" style="display:none;">
+          <label for="setting-custom-base-url">Custom / Open-Source Endpoint URL</label>
+          <input type="text" id="setting-custom-base-url" placeholder="https://openrouter.ai/api/v1 or http://localhost:11434/v1">
+          <label for="setting-custom-key" style="margin-top:8px;">API Key (optional for local Ollama/LM Studio)</label>
+          <input type="password" id="setting-custom-key" placeholder="Enter API key or leave blank for local">
+          <label for="setting-custom-model" style="margin-top:8px;">Custom Model ID (optional override)</label>
+          <input type="text" id="setting-custom-model" placeholder="e.g. deepseek/deepseek-r1 or llama3.2">
         </div>
         <div class="setting-group">
           <label for="setting-model">Model</label>
-          <select id="setting-model">
-            <optgroup label="Mistral Models" id="mistral-models">
-              <option value="mistral-large-latest">Mistral Large</option>
-              <option value="mistral-medium-latest">Mistral Medium</option>
-              <option value="mistral-small-latest">Mistral Small</option>
-              <option value="open-mistral-nemo">Mistral Nemo</option>
-              <option value="codestral-latest">Codestral</option>
-            </optgroup>
-            <optgroup label="Groq Models" id="groq-models">
-              <option value="openai/gpt-oss-120b">GPT-OSS 120B (recommended)</option>
-              <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
-              <option value="meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B</option>
-              <option value="qwen/qwen3-32b">Qwen 3 32B</option>
-              <option value="openai/gpt-oss-20b">GPT-OSS 20B (fast)</option>
-              <option value="llama-3.1-8b-instant">Llama 3.1 8B (instant)</option>
-            </optgroup>
-          </select>
+          <div class="setting-row">
+            <select id="setting-model" style="flex:1;">
+              <optgroup label="Mistral Models" id="mistral-models">
+                <option value="mistral-large-latest">Mistral Large</option>
+                <option value="mistral-medium-latest">Mistral Medium</option>
+                <option value="mistral-small-latest">Mistral Small</option>
+                <option value="open-mistral-nemo">Mistral Nemo</option>
+                <option value="codestral-latest">Codestral</option>
+              </optgroup>
+              <optgroup label="Groq Models" id="groq-models">
+                <option value="openai/gpt-oss-120b">GPT-OSS 120B (recommended)</option>
+                <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
+                <option value="meta-llama/llama-4-scout-17b-16e-instruct">Llama 4 Scout 17B</option>
+                <option value="qwen/qwen3-32b">Qwen 3 32B</option>
+                <option value="openai/gpt-oss-20b">GPT-OSS 20B (fast)</option>
+                <option value="llama-3.1-8b-instant">Llama 3.1 8B (instant)</option>
+              </optgroup>
+              <optgroup label="OpenAI Models" id="openai-models">
+                <option value="gpt-4o">GPT-4o</option>
+                <option value="gpt-4o-mini">GPT-4o mini</option>
+                <option value="o3-mini">o3-mini</option>
+              </optgroup>
+              <optgroup label="Claude Models" id="claude-models">
+                <option value="claude-sonnet-4-20250514">Claude Sonnet 4</option>
+                <option value="claude-3-5-haiku-latest">Claude 3.5 Haiku</option>
+              </optgroup>
+              <optgroup label="Custom / Open-Source Models" id="custom-models">
+                <option value="default">Use Custom Model ID above (or Fetch Models)</option>
+              </optgroup>
+            </select>
+            <button type="button" id="btn-fetch-models" class="action-btn" title="Fetch live models from active provider">Fetch Models</button>
+          </div>
+          <small id="fetch-models-status"></small>
         </div>
         <div class="setting-group">
           <label for="setting-opacity">Overlay Opacity</label>

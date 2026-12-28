@@ -24,8 +24,49 @@ class AudioCapture {
     this.chunkDuration = 20000; // 20 seconds per cycle
     this.isProcessing = false;
     this._audioContext = null;
+    this._monitorContext = null;
     this._analyser = null;
     this._levelInterval = null;
+    this._cachedLoopbackDevices = null;
+    this._loopbackCheckedAt = 0;
+    this._warmSystemStream = null;
+    this._prewarmPromise = null;
+    this._micStream = null;
+    this._sysStream = null;
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        this._cachedLoopbackDevices = null;
+        this._loopbackCheckedAt = 0;
+      });
+    }
+  }
+
+  async prewarmSystemAudio() {
+    if (this._warmSystemStream && this._warmSystemStream.active &&
+        this._warmSystemStream.getAudioTracks().some(t => t.readyState === 'live')) {
+      return this._warmSystemStream;
+    }
+    if (this._prewarmPromise) return this._prewarmPromise;
+
+    this._prewarmPromise = (async () => {
+      try {
+        const t0 = performance.now();
+        const stream = await this._acquireSystemAudioStream();
+        if (stream && stream.getAudioTracks().some(t => t.readyState === 'live')) {
+          this._warmSystemStream = stream;
+          console.log(`[Audio] Pre-warmed system audio in ${(performance.now() - t0).toFixed(0)} ms`);
+        }
+        return this._warmSystemStream;
+      } catch (e) {
+        console.warn('[Audio] Pre-warm system audio skipped:', e.message);
+        return null;
+      } finally {
+        this._prewarmPromise = null;
+      }
+    })();
+
+    return this._prewarmPromise;
   }
 
   // Get list of available audio input devices
@@ -85,6 +126,24 @@ class AudioCapture {
   }
 
   async _getSystemAudioStream() {
+    // Fast path: return already pre-warmed system audio stream if live
+    if (this._warmSystemStream && this._warmSystemStream.active &&
+        this._warmSystemStream.getAudioTracks().some(t => t.readyState === 'live')) {
+      console.log('[Audio] Using pre-warmed system audio stream (0 ms)');
+      return this._warmSystemStream;
+    }
+    if (this._prewarmPromise) {
+      const warmed = await this._prewarmPromise;
+      if (warmed && warmed.active && warmed.getAudioTracks().some(t => t.readyState === 'live')) {
+        return warmed;
+      }
+    }
+    const stream = await this._acquireSystemAudioStream();
+    this._warmSystemStream = stream;
+    return stream;
+  }
+
+  async _acquireSystemAudioStream() {
     // Strategy 1: If a specific loopback/virtual device is selected, use getUserMedia
     if (this.selectedSystemDeviceId && this.selectedSystemDeviceId !== 'default') {
       try {
@@ -109,9 +168,14 @@ class AudioCapture {
       }
     }
 
-    // Strategy 2: Try to find a loopback/virtual audio device automatically
+    // Strategy 2: Try to find a loopback/virtual audio device automatically (cached)
     try {
-      const loopbackDevices = await AudioCapture.getLoopbackDevices();
+      const now = Date.now();
+      if (!this._cachedLoopbackDevices || (now - this._loopbackCheckedAt) > 30000) {
+        this._cachedLoopbackDevices = await AudioCapture.getLoopbackDevices();
+        this._loopbackCheckedAt = now;
+      }
+      const loopbackDevices = this._cachedLoopbackDevices;
       if (loopbackDevices.length > 0) {
         console.log('[Audio] Found loopback device:', loopbackDevices[0].label);
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -202,7 +266,12 @@ class AudioCapture {
   }
 
   async _combineStreams(stream1, stream2) {
-    const ctx = new AudioContext();
+    if (!this._audioContext || this._audioContext.state === 'closed') {
+      this._audioContext = new AudioContext();
+    } else if (this._audioContext.state === 'suspended') {
+      await this._audioContext.resume();
+    }
+    const ctx = this._audioContext;
     const dest = ctx.createMediaStreamDestination();
     
     if (stream1 && stream1.getAudioTracks().length > 0) {
@@ -212,13 +281,13 @@ class AudioCapture {
       ctx.createMediaStreamSource(stream2).connect(dest);
     }
     
-    this._audioContext = ctx;
     return dest.stream;
   }
 
   async start(mode = 'system') {
     if (this.isRecording) return true;
     this.mode = mode;
+    const tStart = performance.now();
 
     try {
       let finalStream = null;
@@ -226,13 +295,23 @@ class AudioCapture {
 
       if (mode === 'system') {
         finalStream = await this._getSystemAudioStream();
+        this._sysStream = finalStream;
+        this._micStream = null;
       } else if (mode === 'mic') {
         finalStream = await this._getMicStream();
+        this._micStream = finalStream;
+        this._sysStream = null;
       } else if (mode === 'both') {
-        let sysStream = null;
-        let micStream = null;
-        try { sysStream = await this._getSystemAudioStream(); } catch(e) { console.warn('No system audio:', e.message); }
-        try { micStream = await this._getMicStream(); } catch(e) { console.warn('No mic:', e.message); }
+        const [sysRes, micRes] = await Promise.allSettled([
+          this._getSystemAudioStream(),
+          this._getMicStream()
+        ]);
+        const sysStream = sysRes.status === 'fulfilled' ? sysRes.value : null;
+        const micStream = micRes.status === 'fulfilled' ? micRes.value : null;
+        if (sysRes.status === 'rejected') console.warn('No system audio:', sysRes.reason?.message);
+        if (micRes.status === 'rejected') console.warn('No mic:', micRes.reason?.message);
+        this._sysStream = sysStream;
+        this._micStream = micStream;
         
         if (!sysStream && !micStream) throw new Error('No audio sources available');
         if (sysStream && micStream) {
@@ -241,6 +320,7 @@ class AudioCapture {
           finalStream = sysStream || micStream;
         }
       }
+      console.log(`[Audio] Stream acquired in ${(performance.now() - tStart).toFixed(0)} ms (mode=${mode})`);
 
       if (!finalStream || finalStream.getAudioTracks().length === 0) {
         throw new Error('No audio tracks in stream');
@@ -448,8 +528,20 @@ class AudioCapture {
       this.mediaRecorder.stop();
     }
 
-    if (this.stream) { this.stream.getTracks().forEach(t => t.stop()); this.stream = null; }
-    if (this._audioContext) { this._audioContext.close().catch(() => {}); this._audioContext = null; }
+    // Stop mic tracks (clears OS mic indicator) while keeping _warmSystemStream ready for instant restart
+    if (this._micStream) {
+      this._micStream.getTracks().forEach(t => t.stop());
+      this._micStream = null;
+    }
+    if (this.stream && this.stream !== this._warmSystemStream) {
+      this.stream.getTracks().forEach(t => {
+        if (!this._warmSystemStream || !this._warmSystemStream.getTracks().includes(t)) {
+          t.stop();
+        }
+      });
+    }
+    this.stream = null;
+    this._sysStream = null;
     this._stopLevelMonitor();
 
     this._notifyStatus('stopped', 'Stopped');
@@ -470,8 +562,13 @@ class AudioCapture {
 
   _startLevelMonitor(stream) {
     try {
-      // Create a separate AudioContext for level monitoring (doesn't interfere with recording)
-      const ctx = new AudioContext();
+      // Reuse a single AudioContext for level monitoring to avoid cold WASAPI startup
+      if (!this._monitorContext || this._monitorContext.state === 'closed') {
+        this._monitorContext = new AudioContext();
+      } else if (this._monitorContext.state === 'suspended') {
+        this._monitorContext.resume().catch(() => {});
+      }
+      const ctx = this._monitorContext;
       const source = ctx.createMediaStreamSource(stream);
       this._analyser = ctx.createAnalyser();
       this._analyser.fftSize = 256;
@@ -497,8 +594,6 @@ class AudioCapture {
           this.onAudioLevel(level);
         }
       }, 100); // Update 10 times per second
-
-      this._monitorContext = ctx;
     } catch (e) {
       console.warn('[Audio] Level monitor failed:', e.message);
     }

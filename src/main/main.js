@@ -65,15 +65,42 @@ function createOverlayWindow() {
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   // Handle display media / system audio permissions
-  const { session, systemPreferences } = require('electron');
-  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-    // Auto-approve and use the main screen with system audio loopback
-    const { desktopCapturer } = require('electron');
-    desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
-      // 'loopbackWithMute' captures all system audio including from other apps
-      // like Zoom, Meet, etc. without muting the user's speakers
-      callback({ video: sources[0], audio: 'loopback' });
-    });
+  const { session, systemPreferences, desktopCapturer } = require('electron');
+  let cachedScreenSource = null;
+  let screenSourceFetchedAt = 0;
+  const SCREEN_SOURCE_TTL_MS = 30000;
+
+  async function getPrimaryScreenSource(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && cachedScreenSource && (now - screenSourceFetchedAt) < SCREEN_SOURCE_TTL_MS) {
+      return cachedScreenSource;
+    }
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } });
+    if (sources && sources.length > 0) {
+      cachedScreenSource = sources[0];
+      screenSourceFetchedAt = Date.now();
+    }
+    return cachedScreenSource;
+  }
+
+  // Pre-warm primary screen source so first system-audio capture starts immediately
+  getPrimaryScreenSource(true).catch(() => {});
+
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    try {
+      const source = await getPrimaryScreenSource();
+      if (source) {
+        callback({ video: source, audio: 'loopback' });
+        // Refresh in background for next capture if near expiry
+        if (Date.now() - screenSourceFetchedAt > SCREEN_SOURCE_TTL_MS / 2) {
+          getPrimaryScreenSource(true).catch(() => {});
+        }
+      } else {
+        callback({});
+      }
+    } catch (e) {
+      callback({});
+    }
   });
 
   // Auto-grant microphone and audio permissions
@@ -295,6 +322,15 @@ function setupIPC() {
     if (settings['groq.apiKey'] !== undefined) {
       mistralAI.setGroqApiKey(settings['groq.apiKey']);
     }
+    if (settings['openai.apiKey'] !== undefined) {
+      mistralAI.setOpenaiApiKey(settings['openai.apiKey']);
+    }
+    if (settings['claude.apiKey'] !== undefined) {
+      mistralAI.setClaudeApiKey(settings['claude.apiKey']);
+    }
+    if (settings['custom.baseUrl'] !== undefined || settings['custom.apiKey'] !== undefined) {
+      mistralAI.setCustomConfig(settings['custom.baseUrl'], settings['custom.apiKey']);
+    }
     if (settings['audio.transcriptionProvider']) {
       mistralAI.setTranscriptionProvider(settings['audio.transcriptionProvider']);
     }
@@ -322,6 +358,15 @@ function setupIPC() {
   ipcMain.handle('get-groq-models', async (event, apiKey) => {
     try {
       const models = await mistralAI.fetchGroqModels(apiKey);
+      return { success: true, models };
+    } catch (error) {
+      return { success: false, error: error.message, models: [] };
+    }
+  });
+
+  ipcMain.handle('fetch-models', async (event, opts) => {
+    try {
+      const models = await mistralAI.fetchModels(opts?.provider, opts);
       return { success: true, models };
     } catch (error) {
       return { success: false, error: error.message, models: [] };
@@ -520,6 +565,16 @@ app.whenReady().then(async () => {
   // Set Groq API key for audio transcription fallback
   const groqKey = config.get('groq.apiKey', process.env.GROQ_API_KEY || '');
   if (groqKey) mistralAI.setGroqApiKey(groqKey);
+
+  const openaiKey = config.get('openai.apiKey', process.env.OPENAI_API_KEY || '');
+  if (openaiKey) mistralAI.setOpenaiApiKey(openaiKey);
+
+  const claudeKey = config.get('claude.apiKey', process.env.ANTHROPIC_API_KEY || '');
+  if (claudeKey) mistralAI.setClaudeApiKey(claudeKey);
+
+  const customBaseUrl = config.get('custom.baseUrl', '');
+  const customApiKey = config.get('custom.apiKey', '');
+  if (customBaseUrl || customApiKey) mistralAI.setCustomConfig(customBaseUrl, customApiKey);
 
   // Set transcription provider preference and audio language
   const transcriptionProvider = config.get('audio.transcriptionProvider') || 'groq';

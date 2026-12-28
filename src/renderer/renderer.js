@@ -61,6 +61,16 @@ const elements = {
   settingLLMProvider: document.getElementById('setting-llm-provider'),
   settingTranscriptionProvider: document.getElementById('setting-transcription-provider'),
   groqKeyGroup: document.getElementById('groq-key-group'),
+  settingOpenaiKey: document.getElementById('setting-openai-key'),
+  openaiKeyGroup: document.getElementById('openai-key-group'),
+  settingClaudeKey: document.getElementById('setting-claude-key'),
+  claudeKeyGroup: document.getElementById('claude-key-group'),
+  settingCustomBaseUrl: document.getElementById('setting-custom-base-url'),
+  settingCustomKey: document.getElementById('setting-custom-key'),
+  settingCustomModel: document.getElementById('setting-custom-model'),
+  customProviderGroup: document.getElementById('custom-provider-group'),
+  btnFetchModels: document.getElementById('btn-fetch-models'),
+  fetchModelsStatus: document.getElementById('fetch-models-status'),
   settingResume: document.getElementById('setting-resume'),
   settingJobDesc: document.getElementById('setting-job-desc'),
   settingResponseLength: document.getElementById('setting-response-length'),
@@ -243,6 +253,13 @@ function initAudioCapture() {
   }
   audioCapture = new AudioCapture();
 
+  // Pre-warm system audio loopback shortly after UI init so Start is instant on Windows
+  setTimeout(() => {
+    const savedSystemDevice = elements.settingSystemAudio ? elements.settingSystemAudio.value : 'default';
+    audioCapture.setSystemAudioDevice(savedSystemDevice);
+    audioCapture.prewarmSystemAudio();
+  }, 600);
+
   audioCapture.onTranscriptUpdate = (data) => {
     // Show transcript as separate timestamped lines
     if (data.latest) {
@@ -297,6 +314,13 @@ async function toggleAudioCapture() {
 
   isAudioActive = !isAudioActive;
   if (isAudioActive) {
+    // Immediate UI feedback while audio endpoints initialize
+    elements.btnAudio.disabled = true;
+    elements.btnAudio.classList.add('active');
+    elements.btnAudio.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg> Starting...';
+    if (elements.audioMode) elements.audioMode.disabled = true;
+    updateStatus('audio', 'recording');
+
     // Apply saved audio devices before starting
     const savedMicDevice = elements.settingMicDevice ? elements.settingMicDevice.value : 'default';
     audioCapture.setMicDevice(savedMicDevice);
@@ -305,15 +329,18 @@ async function toggleAudioCapture() {
 
     const mode = elements.audioMode ? elements.audioMode.value : 'system';
     const started = await audioCapture.start(mode);
+    elements.btnAudio.disabled = false;
     if (started) {
-      elements.btnAudio.classList.add('active');
       elements.btnAudio.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Stop';
       elements.transcriptArea.classList.remove('hidden');
       elements.audioLevelContainer.classList.remove('hidden');
-      if (elements.audioMode) elements.audioMode.disabled = true;
       updateStatus('audio', 'recording');
     } else {
       isAudioActive = false;
+      elements.btnAudio.classList.remove('active');
+      elements.btnAudio.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg> Start';
+      if (elements.audioMode) elements.audioMode.disabled = false;
+      updateStatus('audio', 'error');
     }
   } else {
     audioCapture.stop();
@@ -354,7 +381,16 @@ async function loadSettings() {
     const settings = await window.api.getSettings();
     if (settings.mistral?.apiKey) elements.settingApiKey.value = settings.mistral.apiKey;
     if (settings.groq?.apiKey) elements.settingGroqKey.value = settings.groq.apiKey;
-    if (settings.mistral?.model) elements.settingModel.value = settings.mistral.model;
+    if (settings.openai?.apiKey && elements.settingOpenaiKey) elements.settingOpenaiKey.value = settings.openai.apiKey;
+    if (settings.claude?.apiKey && elements.settingClaudeKey) elements.settingClaudeKey.value = settings.claude.apiKey;
+    if (settings.custom?.baseUrl && elements.settingCustomBaseUrl) elements.settingCustomBaseUrl.value = settings.custom.baseUrl;
+    if (settings.custom?.apiKey && elements.settingCustomKey) elements.settingCustomKey.value = settings.custom.apiKey;
+    if (settings.mistral?.model) {
+      elements.settingModel.value = settings.mistral.model;
+      if (settings.llm?.provider === 'custom' && elements.settingCustomModel) {
+        elements.settingCustomModel.value = settings.mistral.model;
+      }
+    }
     if (settings.overlay?.opacity !== undefined) {
       const pct = Math.round(settings.overlay.opacity * 100);
       elements.settingOpacity.value = pct;
@@ -370,7 +406,9 @@ async function loadSettings() {
     if (settings.profile?.jobDescription) elements.settingJobDesc.value = settings.profile.jobDescription;
     if (settings.response?.length && elements.settingResponseLength) elements.settingResponseLength.value = settings.response.length;
     updateGroqKeyVisibility();
-    await refreshGroqModels(settings.groq?.apiKey, settings.mistral?.model);
+    if (elements.settingLLMProvider.value === 'groq' && settings.groq?.apiKey) {
+      await refreshModelsForProvider('groq', settings.mistral?.model, false);
+    }
     updateModelList();
     loadSystemAudioDevices();
     loadMicDevices();
@@ -379,62 +417,110 @@ async function loadSettings() {
   }
 }
 
-async function refreshGroqModels(apiKeyOverride, preferredModel) {
-  const groqGroup = document.getElementById('groq-models');
-  if (!groqGroup || !window.api?.getGroqModels) return;
+function _getProviderCredentials(provider) {
+  if (provider === 'groq') return { apiKey: elements.settingGroqKey?.value.trim() || '' };
+  if (provider === 'openai') return { apiKey: elements.settingOpenaiKey?.value.trim() || '' };
+  if (provider === 'claude') return { apiKey: elements.settingClaudeKey?.value.trim() || '' };
+  if (provider === 'custom') {
+    return {
+      baseUrl: elements.settingCustomBaseUrl?.value.trim() || '',
+      apiKey: elements.settingCustomKey?.value.trim() || ''
+    };
+  }
+  return { apiKey: elements.settingApiKey?.value.trim() || '' };
+}
 
-  const key = apiKeyOverride !== undefined ? apiKeyOverride : elements.settingGroqKey.value.trim();
-  if (!key) return;
+async function refreshModelsForProvider(providerOverride, preferredModel, showStatus = true) {
+  const provider = providerOverride || elements.settingLLMProvider.value || 'mistral';
+  const groupIdMap = {
+    mistral: 'mistral-models',
+    groq: 'groq-models',
+    openai: 'openai-models',
+    claude: 'claude-models',
+    custom: 'custom-models'
+  };
+  const group = document.getElementById(groupIdMap[provider]);
+  if (!group || !window.api?.fetchModels) return;
+
+  const creds = _getProviderCredentials(provider);
+  if (provider !== 'custom' && !creds.apiKey) {
+    if (showStatus && elements.fetchModelsStatus) {
+      elements.fetchModelsStatus.textContent = 'Enter an API key first to fetch models.';
+    }
+    return;
+  }
+  if (provider === 'custom' && !creds.baseUrl) {
+    if (showStatus && elements.fetchModelsStatus) {
+      elements.fetchModelsStatus.textContent = 'Enter a Custom Endpoint URL first.';
+    }
+    return;
+  }
+
+  if (showStatus && elements.fetchModelsStatus) {
+    elements.fetchModelsStatus.textContent = 'Fetching models...';
+  }
+  if (elements.btnFetchModels) elements.btnFetchModels.disabled = true;
 
   try {
-    const res = await window.api.getGroqModels(key);
+    const res = await window.api.fetchModels({ provider, ...creds });
     if (res?.success && Array.isArray(res.models) && res.models.length > 0) {
       const currentVal = preferredModel || elements.settingModel.value;
-      groqGroup.innerHTML = '';
+      group.innerHTML = '';
       res.models.forEach((m) => {
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = m.id;
-        groqGroup.appendChild(opt);
+        opt.textContent = m.display_name && m.display_name !== m.id ? `${m.display_name} (${m.id})` : m.id;
+        group.appendChild(opt);
       });
-      if (elements.settingLLMProvider.value === 'groq') {
+      if (elements.settingLLMProvider.value === provider) {
         const hasCurrent = res.models.some((m) => m.id === currentVal);
         elements.settingModel.value = hasCurrent ? currentVal : res.models[0].id;
+        if (provider === 'custom' && elements.settingCustomModel && !elements.settingCustomModel.value.trim()) {
+          elements.settingCustomModel.value = elements.settingModel.value;
+        }
       }
+      if (showStatus && elements.fetchModelsStatus) {
+        elements.fetchModelsStatus.textContent = `Loaded ${res.models.length} models from ${provider}.`;
+      }
+    } else if (showStatus && elements.fetchModelsStatus) {
+      elements.fetchModelsStatus.textContent = res?.error || 'No models returned.';
     }
   } catch (e) {
-    console.warn('Could not refresh Groq models:', e);
+    if (showStatus && elements.fetchModelsStatus) {
+      elements.fetchModelsStatus.textContent = 'Fetch failed: ' + e.message;
+    }
+  } finally {
+    if (elements.btnFetchModels) elements.btnFetchModels.disabled = false;
   }
 }
 
 function updateGroqKeyVisibility() {
-  // Show Groq key when Groq is used for either transcription OR LLM
-  const needsGroq = elements.settingTranscriptionProvider.value === 'groq' || elements.settingLLMProvider.value === 'groq';
-  if (elements.groqKeyGroup) {
-    elements.groqKeyGroup.style.display = needsGroq ? 'block' : 'none';
-  }
+  const llm = elements.settingLLMProvider.value;
+  const needsGroq = elements.settingTranscriptionProvider.value === 'groq' || llm === 'groq';
+  if (elements.groqKeyGroup) elements.groqKeyGroup.style.display = needsGroq ? 'block' : 'none';
+  if (elements.openaiKeyGroup) elements.openaiKeyGroup.style.display = llm === 'openai' ? 'block' : 'none';
+  if (elements.claudeKeyGroup) elements.claudeKeyGroup.style.display = llm === 'claude' ? 'block' : 'none';
+  if (elements.customProviderGroup) elements.customProviderGroup.style.display = llm === 'custom' ? 'block' : 'none';
 }
 
 function updateModelList() {
   const provider = elements.settingLLMProvider.value;
-  const mistralGroup = document.getElementById('mistral-models');
-  const groqGroup = document.getElementById('groq-models');
-  const mistralValues = mistralGroup ? Array.from(mistralGroup.querySelectorAll('option')).map((o) => o.value) : [];
-  const groqValues = groqGroup ? Array.from(groqGroup.querySelectorAll('option')).map((o) => o.value) : [];
-  const current = elements.settingModel.value;
+  const groups = {
+    mistral: document.getElementById('mistral-models'),
+    groq: document.getElementById('groq-models'),
+    openai: document.getElementById('openai-models'),
+    claude: document.getElementById('claude-models'),
+    custom: document.getElementById('custom-models')
+  };
 
-  if (provider === 'groq') {
-    if (mistralGroup) mistralGroup.style.display = 'none';
-    if (groqGroup) groqGroup.style.display = '';
-    if (!groqValues.includes(current) && groqValues.length > 0) {
-      elements.settingModel.value = groqValues[0];
-    }
-  } else {
-    if (mistralGroup) mistralGroup.style.display = '';
-    if (groqGroup) groqGroup.style.display = 'none';
-    if (!mistralValues.includes(current) && mistralValues.length > 0) {
-      elements.settingModel.value = mistralValues[0];
-    }
+  Object.entries(groups).forEach(([key, grp]) => {
+    if (grp) grp.style.display = key === provider ? '' : 'none';
+  });
+
+  const activeGroup = groups[provider];
+  const validValues = activeGroup ? Array.from(activeGroup.querySelectorAll('option')).map((o) => o.value) : [];
+  if (!validValues.includes(elements.settingModel.value) && validValues.length > 0) {
+    elements.settingModel.value = validValues[0];
   }
 }
 
@@ -544,10 +630,20 @@ async function startMicTest() {
 }
 
 async function saveSettings() {
+  const llmProvider = elements.settingLLMProvider.value;
+  const customModelInput = elements.settingCustomModel ? elements.settingCustomModel.value.trim() : '';
+  const selectedModel = (llmProvider === 'custom' && customModelInput)
+    ? customModelInput
+    : elements.settingModel.value;
+
   const settings = {
     'mistral.apiKey': elements.settingApiKey.value,
-    'mistral.model': elements.settingModel.value,
+    'mistral.model': selectedModel,
     'groq.apiKey': elements.settingGroqKey.value,
+    'openai.apiKey': elements.settingOpenaiKey ? elements.settingOpenaiKey.value : '',
+    'claude.apiKey': elements.settingClaudeKey ? elements.settingClaudeKey.value : '',
+    'custom.baseUrl': elements.settingCustomBaseUrl ? elements.settingCustomBaseUrl.value.trim() : '',
+    'custom.apiKey': elements.settingCustomKey ? elements.settingCustomKey.value : '',
     'overlay.opacity': parseInt(elements.settingOpacity.value) / 100,
     'audio.language': elements.settingAudioLang.value,
     'audio.autoAnalyze': elements.settingAutoAnalyze.checked,
@@ -640,16 +736,24 @@ elements.settingOpacity.addEventListener('input', (e) => {
 elements.settingTranscriptionProvider.addEventListener('change', updateGroqKeyVisibility);
 elements.settingLLMProvider.addEventListener('change', async () => {
   updateGroqKeyVisibility();
-  if (elements.settingLLMProvider.value === 'groq') {
-    await refreshGroqModels();
-  }
   updateModelList();
+  if (elements.fetchModelsStatus) elements.fetchModelsStatus.textContent = '';
+  const provider = elements.settingLLMProvider.value;
+  const creds = _getProviderCredentials(provider);
+  if ((provider !== 'custom' && creds.apiKey) || (provider === 'custom' && creds.baseUrl)) {
+    await refreshModelsForProvider(provider, null, false);
+  }
 });
 elements.settingGroqKey.addEventListener('blur', () => {
   if (elements.settingLLMProvider.value === 'groq') {
-    refreshGroqModels().then(updateModelList);
+    refreshModelsForProvider('groq', null, false).then(updateModelList);
   }
 });
+if (elements.btnFetchModels) {
+  elements.btnFetchModels.addEventListener('click', () => {
+    refreshModelsForProvider(elements.settingLLMProvider.value, null, true).then(updateModelList);
+  });
+}
 
 // Mic test button
 elements.btnTestMic.addEventListener('click', () => {
